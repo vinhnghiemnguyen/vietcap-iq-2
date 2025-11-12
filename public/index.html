@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<title>Vietcap IQ – Dashboard v3.4</title>
+<script src="https://code.highcharts.com/highcharts.js"></script>
+<style>
+:root {
+  --primary:#007ACC; --accent:#ED561B; --bg:#f4f7fb; --card:#ffffff;
+  --border:#d9e1f1; --text:#1e2a3a;
+}
+body { font-family:"Segoe UI", Tahoma, sans-serif; background:var(--bg); margin:0; color:var(--text); }
+/* ĐÃ SỬA: Thêm CSS cho thanh điều hướng */
+header {
+  background:#fff; border-bottom:1px solid var(--border); padding:12px 16px;
+  position:sticky; top:0; z-index:5;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+h2 { margin:0; color:var(--primary); }
+nav a {
+  margin-left: 15px;
+  text-decoration: none;
+  color: var(--primary);
+  font-weight: 500;
+}
+nav a:hover { text-decoration: underline; }
+
+.muted { color:#5b6b7a; font-size:13px; }
+#controls { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:12px 16px; background:#fff; border-bottom:1px solid var(--border);}
+select, button {
+  padding:8px 10px; border:1px solid var(--border); border-radius:6px;
+  font-size:14px; background:#fff;
+}
+button { background:var(--primary); color:#fff; border:none; cursor:pointer; }
+button:hover { filter:brightness(0.95); }
+main { padding:16px; }
+.grid { display:flex; flex-wrap:wrap; gap:12px; }
+.card {
+  width:480px; height:320px; background:var(--card); border:1px solid var(--border);
+  border-radius:10px; position:relative; padding-top:22px;
+  box-shadow:0 2px 8px rgba(0,0,0,0.05);
+}
+.close {
+  position:absolute; top:6px; right:8px;
+  background:transparent; border:none; color:#9aa8b5;
+  font-size:18px; cursor:pointer;
+}
+.close:hover { color:var(--primary); }
+#customMetrics { display:none; gap:8px; align-items:center; }
+footer { padding:12px 16px 20px; color:#687787; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h2>📊 Vietcap IQ – Dashboard</h2>
+    <div class="muted">Real-time • Shared tooltip</div>
+  </div>
+  <nav>
+    <a href="/">📊 Dashboard</a>
+    <a href="/insider.html">🧾 Giao dịch nội bộ</a>
+    <a href="/market.html">📈 Tổng quan thị trường</a>
+  </nav>
+</header>
+
+
+<section id="controls">
+  <label>Nhóm:</label><select id="groupSelect"></select>
+  <label>Biểu đồ:</label><select id="chartSelect"></select>
+  <div id="customMetrics">
+    <label>Y trái:</label><select id="leftMetric"></select>
+    <label>Y phải:</label><select id="rightMetric"></select>
+  </div>
+  <label>Kỳ:</label><select id="lengthSelect">
+    <option value="8">8</option>
+    <option value="10" selected>10</option>
+    <option value="12">12</option>
+    <option value="16">16</option>
+  </select>
+  <button id="loadBtn">Tải biểu đồ</button>
+</section>
+
+<main><div id="charts" class="grid"></div></main>
+<footer class="muted">Nguồn: Vietcap IQ • Charts: Highcharts</footer>
+
+<script>
+const COLOR1="#007ACC",COLOR2="#ED561B";
+const nf=new Intl.NumberFormat('en-US',{maximumFractionDigits:2});
+
+/* ===== Helper ===== */
+function formatValue(v,f){
+  if(v==null||isNaN(v))return"N/A";
+  if(f==="Trillion")return nf.format(v/1e9)+"B";
+  if(f==="Percentage")return nf.format(v)+"%";
+  return nf.format(v);
+}
+function scaleValue(v,f){
+  if(v==null||isNaN(v))return null;
+  if(f==="Trillion")return v/1e9;
+  return v; // không nhân 100 cho Percentage
+}
+function yLabelFormatter(fmt){
+  return function(){
+    if(fmt==="Percentage")return nf.format(this.value)+"%";
+    if(fmt==="Trillion")return nf.format(this.value)+"B";
+    return nf.format(this.value);
+  };
+}
+
+/* ===== Metric, Chart (ĐÃ XÓA GROUPS) ===== */
+const metrics=[
+  // Core financial totals
+  {f:"revenue",l:"Doanh thu",t:"financial",fmt:"Trillion"},
+  {f:"revenueGrowth",l:"Tăng trưởng Doanh thu",t:"financial",fmt:"Percentage"},
+  {f:"npatMi",l:"LNST",t:"financial",fmt:"Trillion"},
+  {f:"npatMiGrowth",l:"Tăng trưởng LNST",t:"financial",fmt:"Percentage"},
+  {f:"npatMiMargin",l:"Biên LNST",t:"financial",fmt:"Percentage"},
+  {f:"grossMargin",l:"Biên LN Gộp",t:"financial",fmt:"Percentage"},
+
+  // Profitability / efficiency
+  {f:"roe",l:"ROE",t:"financial",fmt:"Percentage"},
+  {f:"roa",l:"ROA",t:"financial",fmt:"Percentage"},
+  {f:"assetTurnover",l:"Vòng quay tổng TS",t:"financial",fmt:"Number"},
+
+  // Liquidity & leverage
+  {f:"currentRatio",l:"Tỷ lệ hiện hành",t:"financial",fmt:"Number"},
+  {f:"quickRatio",l:"Tỷ lệ thanh toán nhanh",t:"financial",fmt:"Number"},
+  {f:"debtPerEquity",l:"Nợ/Vốn CSH",t:"financial",fmt:"Number"},
+
+  // Balance sheet breakdown
+  {f:"cash",l:"Tiền & Tương đương Tiền",t:"financial",fmt:"Trillion"},
+  {f:"shortTermInvestment",l:"Đầu tư ngắn hạn",t:"financial",fmt:"Trillion"},
+  {f:"receivables",l:"Khoản phải thu",t:"financial",fmt:"Trillion"},
+  {f:"inventory",l:"Hàng tồn kho",t:"financial",fmt:"Trillion"},
+  {f:"longTermInvestments",l:"Đầu tư dài hạn",t:"financial",fmt:"Trillion"},
+  {f:"totalAsset",l:"Tổng Tài sản",t:"financial",fmt:"Trillion"},
+  {f:"otherAssets",l:"Tài sản khác",t:"financial",fmt:"Trillion"},
+  {f:"totalDebtsLiabilities",l:"Tổng Nợ & Nguồn vốn",t:"financial",fmt:"Trillion"},
+  {f:"totalDebts",l:"Tổng Nợ vay",t:"financial",fmt:"Trillion"},
+  {f:"shortTermDebts",l:"Nợ vay ngắn hạn",t:"financial",fmt:"Trillion"},
+  {f:"longTermDebts",l:"Nợ vay dài hạn",t:"financial",fmt:"Trillion"},
+  {f:"totalEquity",l:"Tổng Vốn CSH",t:"financial",fmt:"Trillion"},
+  {f:"otherLiabilities",l:"Nợ phải trả khác",t:"financial",fmt:"Trillion"},
+
+  // Cash flow
+  {f:"cfo",l:"Dòng tiền HĐKD",t:"financial",fmt:"Trillion"},
+
+  // Banking-specific
+  {f:"casaRatio",l:"Tỷ lệ CASA",t:"financial",fmt:"Percentage"},
+  {f:"balancesWithTheSBV",l:"Tiền gửi tại SBV",t:"financial",fmt:"Trillion"},
+  {f:"dueFromFIs",l:"Tiền gửi tại TCTD",t:"financial",fmt:"Trillion"},
+  {f:"netCustomerLoans",l:"Cho vay khách hàng",t:"financial",fmt:"Trillion"},
+  {f:"investmentSecurities",l:"Chứng khoán đầu tư",t:"financial",fmt:"Trillion"},
+  {f:"bsb113",l:"Tiền gửi khách hàng",t:"financial",fmt:"Trillion"},
+  {f:"llr",l:"LLR",t:"financial",fmt:"Percentage"},
+  {f:"netInterestMargin",l:"NIM",t:"financial",fmt:"Percentage"},
+  {f:"totalEquityTotalAsset",l:"Tổng Vốn CSH/Tổng TS",t:"financial",fmt:"Percentage"},
+  {f:"ldrLoanDepositRatio",l:"LDR",t:"financial",fmt:"Number"},
+  {f:"npl",l:"NPL",t:"financial",fmt:"Percentage"},
+  {f:"cir",l:"CIR",t:"financial",fmt:"Percentage"},
+  {f:"depositGrowth",l:"Tăng trưởng Tiền gửi",t:"financial",fmt:"Percentage"},
+  {f:"loanGrowth",l:"Tăng trưởng Cho vay",t:"financial",fmt:"Percentage"},
+
+  // Market ratios / price
+  {f:"pe",l:"P/E",t:"dailyRatio",fmt:"Number"},
+  {f:"pb",l:"P/B",t:"dailyRatio",fmt:"Number"},
+  {f:"closingPrice",l:"Giá đóng cửa",t:"price",fmt:"Number"}
+];
+
+const chartTypes=[
+  {c:"PriceAndNPATMi",l:"Giá & LNST"},
+  {c:"ROEAndROA",l:"ROE & ROA"},
+  {c:"GrossMarginAndNPATMiMargin",l:"Biên LN Gộp & Biên LNST"},
+  {c:"TotalEquityTotalAsset",l:"Tổng VCSH/Tổng TS"},
+  {c:"NetInterestMargin",l:"NIM"},
+  {c:"DepositAndLoanGrowth",l:"Tăng trưởng Tiền gửi & Cho vay"},
+  {c:"PEAndPB",l:"P/E & P/B"},
+  {c:"CustomChart",l:"Biểu đồ tùy chỉnh"}
+];
+// const groups = ...; // ĐÃ XÓA BỎ
+
+/* ===== UI setup ===== */
+const gSel=document.getElementById("groupSelect"), cSel=document.getElementById("chartSelect"),
+ charts=document.getElementById("charts"), cMet=document.getElementById("customMetrics"),
+ lMet=document.getElementById("leftMetric"), rMet=document.getElementById("rightMetric"),
+ lenSel=document.getElementById("lengthSelect");
+ 
+// Sẽ populate gSel sau khi gọi API
+chartTypes.forEach(c=>cSel.add(new Option(c.l,c.c)));
+metrics.forEach(m=>{lMet.add(new Option(m.l,m.f));rMet.add(new Option(m.l,m.f));});
+lMet.value="pe";rMet.value="pb";
+cSel.onchange=()=>cMet.style.display=cSel.value==="CustomChart"?"flex":"none";
+
+/* ===== Fetch ===== */
+async function fetchAPI(t,code,len){
+  const r=await fetch(`/api/${t}/${code}?lengthReport=${len}`);
+  return r.json();
+}
+
+/* ===== Tooltip Formatter ===== */
+function tooltipFormatter(){
+  const header=`<b>${Highcharts.dateFormat('%b %Y',this.x)}</b><br/>`;
+  const rows=this.points.map(p=>{
+    const fmt=p.series.userOptions.format||"Number";
+    return `<span style="color:${p.color}">●</span> ${p.series.name}: <b>${formatValue(p.y,fmt)}</b>`;
+  });
+  return header+rows.join("<br/>");
+}
+
+/* ===== Render Chart ===== */
+async function renderChart(code,type,len){
+ const card=document.createElement("div");
+ card.className="card";
+ card.innerHTML=`<button class="close">✖</button><div id="chart-${code}" style="width:100%;height:100%"></div>`;
+ card.querySelector(".close").onclick=()=>card.remove();
+ charts.appendChild(card);
+ const div=document.getElementById(`chart-${code}`);
+
+ const [f,p,r]=await Promise.allSettled([
+  fetchAPI("financial",code,len),
+  fetchAPI("price",code,len),
+  fetchAPI("ratio",code,len)
+ ]);
+ const fin=(f.value?.data||[]).sort((a,b)=>a.tradingTime-b.tradingTime);
+ const price=(p.value?.data||[]).sort((a,b)=>a.tradingTime-b.tradingTime);
+ const ratio=(r.value?.data||[]).sort((a,b)=>new Date(a.tradingDate)-new Date(b.tradingDate));
+
+ const getDef=f=>metrics.find(m=>m.f===f);
+ const mk=(n,arr,col,fmt,yAx=0)=>({name:n,color:col,yAxis:yAx,format:fmt,data:arr.map(([x,y])=>[x,scaleValue(y,fmt)])});
+ let yAxis=[],series=[];
+
+ if(type==="PriceAndNPATMi"){
+   series=[mk("LNST",fin.map(d=>[d.tradingTime*1000,d.npatMi]),COLOR1,"Trillion"),
+           mk("Giá",price.map(d=>[d.tradingTime*1000,d.closingPrice]),COLOR2,"Number",1)];
+   yAxis=[{title:{text:"LNST (B)"},labels:{formatter:yLabelFormatter("Trillion")}},
+          {title:{text:"Giá"},opposite:true,labels:{formatter:yLabelFormatter("Number")}}];
+ }
+ else if(type==="ROEAndROA"){
+   series=[mk("ROE",fin.map(d=>[d.tradingTime*1000,d.roe*100]),COLOR1,"Percentage"),
+           mk("ROA",fin.map(d=>[d.tradingTime*1000,d.roa*100]),COLOR2,"Percentage")];
+   yAxis=[{title:{text:"ROE / ROA (%)"},labels:{formatter:yLabelFormatter("Percentage")}}];
+ }
+ else if(type==="GrossMarginAndNPATMiMargin"){
+   series=[mk("Biên LN Gộp",fin.map(d=>[d.tradingTime*1000,d.grossMargin*100]),COLOR1,"Percentage"),
+           mk("Biên LNST",fin.map(d=>[d.tradingTime*1000,d.npatMiMargin*100]),COLOR2,"Percentage")];
+   yAxis=[{title:{text:"Biên lợi nhuận (%)"},labels:{formatter:yLabelFormatter("Percentage")}}];
+ }
+ else if(type==="TotalEquityTotalAsset"){
+   series=[mk("Tổng VCSH/Tổng TS",fin.map(d=>[d.tradingTime*1000,d.totalEquityTotalAsset]),COLOR1,"Number")];
+   yAxis=[{title:{text:"Tổng VCSH/Tổng TS (%)"},labels:{formatter:yLabelFormatter("Percentage")}}];
+ }
+ else if(type==="NetInterestMargin"){
+   series=[mk("NIM",fin.map(d=>[d.tradingTime*1000,d.netInterestMargin*100]),COLOR1,"Percentage")];
+   yAxis=[{title:{text:"NIM (%)"},labels:{formatter:yLabelFormatter("Percentage")}}];
+ }
+ else if(type==="DepositAndLoanGrowth"){
+   series=[mk("TG Tiền gửi",fin.map(d=>[d.tradingTime*1000,d.depositGrowth*100]),COLOR1,"Percentage"),
+           mk("TG Cho vay",fin.map(d=>[d.tradingTime*1000,d.loanGrowth*100]),COLOR2,"Percentage")];
+   yAxis=[{title:{text:"Tăng trưởng (%)"},labels:{formatter:yLabelFormatter("Percentage")}}];
+ }
+ else if(type==="PEAndPB"){
+   series=[mk("P/E",ratio.map(d=>[new Date(d.tradingDate).getTime(),d.pe]),COLOR1,"Number"),
+           mk("P/B",ratio.map(d=>[new Date(d.tradingDate).getTime(),d.pb]),COLOR2,"Number",1)];
+   yAxis=[{title:{text:"P/E"},labels:{formatter:yLabelFormatter("Number")}},
+          {title:{text:"P/B"},opposite:true,labels:{formatter:yLabelFormatter("Number")}}];
+ }
+ else if(type==="CustomChart"){
+   const l=lMet.value,r=rMet.value,dl=getDef(l),dr=getDef(r);
+   const getData=f=>{
+     const def=getDef(f);
+     if(def.t==="financial")return fin.map(d=>[d.tradingTime*1000,d[f]]);
+     if(def.t==="price")return price.map(d=>[d.tradingTime*1000,d.closingPrice]);
+     if(def.t==="dailyRatio")return ratio.map(d=>[new Date(d.tradingDate).getTime(),d[f]]);
+     return[];
+   };
+   series=[mk(dl.l,getData(l),COLOR1,dl.fmt),
+           mk(dr.l,getData(r),COLOR2,dr.fmt,1)];
+   yAxis=[{title:{text:dl.l},labels:{formatter:yLabelFormatter(dl.fmt)}},
+          {title:{text:dr.l},opposite:true,labels:{formatter:yLabelFormatter(dr.fmt)}}];
+ }
+
+Highcharts.chart(div,{
+  chart:{height:280},
+  title:{text:`${code} – ${chartTypes.find(c=>c.c===type)?.l||type}`},
+  xAxis:{type:"datetime"},
+  yAxis,series,
+  tooltip:{
+    shared:true, // ✅ luôn hiển thị tất cả line cùng tooltip
+    split:false,
+    useHTML:true,
+    backgroundColor:"rgba(255,255,255,0.95)",
+    borderRadius:3,
+    borderColor:"#ccc",
+    followPointer:true, // ✅ giúp hiển thị tooltip ở vị trí con trỏ, không bị lệch
+    shadow:false,
+    crosshairs:true, // ✅ thêm đường thẳng dọc hỗ trợ so sánh giữa các line
+    formatter:tooltipFormatter
+  },
+  plotOptions:{
+    series:{
+      stickyTracking:true,
+      marker:{enabled:true,radius:1},
+      states:{hover:{enabled:true,lineWidthPlus:0}}
+    }
+  },
+  legend:{enabled:true},
+  credits:{enabled:false}
+});
+}
+
+/* ===== Load Charts ===== */
+let groups = {}; // Biến global để lưu trữ danh sách nhóm
+
+async function loadCharts(){
+  charts.innerHTML="";
+  const tickers=groups[gSel.value]||[],type=cSel.value,len=lenSel.value;
+  
+  // Đã sửa: Chạy song song để tải nhanh hơn
+  await Promise.allSettled(
+    tickers.map(code => renderChart(code, type, len).catch(e => console.warn(e)))
+  );
+}
+[gSel,cSel,lMet,rMet,lenSel].forEach(el=>el.addEventListener("change",loadCharts));
+document.getElementById("loadBtn").onclick=loadCharts;
+
+/* ===== Init (ĐÃ THAY ĐỔI) ===== */
+async function loadGroups() {
+  try {
+    const res = await fetch("/api/cafef/insider/groups"); // Gọi API
+    const json = await res.json();
+    groups = json.groups; // Lưu vào biến global
+
+    // Populate group select
+    Object.keys(groups).forEach(g => gSel.add(new Option(g, g)));
+
+    // Đặt giá trị mặc định
+    gSel.value = "VN30";
+    cSel.value = "PriceAndNPATMi";
+    
+    // Sau khi có nhóm, mới tải biểu đồ lần đầu
+    await loadCharts();
+    
+  } catch (e) {
+    console.error("Không thể tải danh sách nhóm!", e);
+    charts.innerHTML = "❌ Lỗi khi tải danh sách nhóm từ server.";
+  }
+}
+
+loadGroups(); // Bắt đầu tải trang bằng cách gọi API
+</script>
+</body>
+</html>

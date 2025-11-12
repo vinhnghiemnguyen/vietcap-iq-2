@@ -1,0 +1,24 @@
+{
+  "name": "vietcap-iq",
+  "version": "4.3.0",
+  "description": "Vietcap IQ Dashboard server with auto-token (Vietstock + CAFEF + Vietcap API)",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js"
+  },
+  "author": "Analyst Nguyen",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.21.2",
+    "node-fetch": "^3.3.2",
+    "puppeteer": "^22.15.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

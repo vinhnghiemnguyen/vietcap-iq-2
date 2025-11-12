@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Giao dịch nội bộ - CAFEF</title>
+<style>
+body {
+  font-family: "Segoe UI", Tahoma, sans-serif;
+  background: #f4f7fb;
+  color: #1e2a3a;
+  margin: 0;
+}
+/* ĐÃ SỬA: Thêm CSS cho thanh điều hướng */
+header {
+  background: #fff;
+  border-bottom: 1px solid #d9e1f1;
+  padding: 12px 16px;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+h2 { margin: 0; color: #007acc; }
+nav a {
+  margin-left: 15px;
+  text-decoration: none;
+  color: #007acc;
+  font-weight: 500;
+}
+nav a:hover { text-decoration: underline; }
+
+#controls {
+  background: #fff;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid #d9e1f1;
+}
+select, button {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid #ccc;
+  font-size: 14px;
+}
+button {
+  background: #007acc;
+  color: #fff;
+  border: none;
+  cursor: pointer;
+}
+button:hover { filter: brightness(0.95); }
+
+.group-section {
+  margin: 20px 16px;
+  background: #fff;
+  border: 1px solid #d9e1f1;
+  border-radius: 8px;
+  padding: 12px;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+}
+.group-header {
+  font-weight: 600;
+  margin-bottom: 8px;
+  color: #007acc;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+th, td {
+  border: 1px solid #e1e5ee;
+  padding: 6px 8px;
+}
+th {
+  background: #f3f6fb;
+  text-align: left;
+}
+td {
+  background: #fff;
+}
+.loading {
+  text-align: center;
+  color: #888;
+  margin-top: 20px;
+}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h2>📈 Giao dịch nội bộ - CAFEF</h2>
+  </div>
+  <nav>
+    <a href="/">📊 Dashboard</a>
+    <a href="/insider.html">🧾 Giao dịch nội bộ</a>
+    <a href="/market.html">📈 Tổng quan thị trường</a>
+  </nav>
+</header>
+
+<section id="controls">
+  <label>Chọn nhóm:</label>
+  <select id="groupSelect"></select>
+  <button id="loadBtn">Tải dữ liệu</button>
+</section>
+
+<div id="content"></div>
+
+<script>
+// const groups = ...; // ĐÃ XÓA BỎ
+let groups = {}; // Biến global mới
+const groupSelect = document.getElementById("groupSelect");
+const content = document.getElementById("content");
+
+function fmtDate(ms) {
+  if (!ms) return "-";
+  const t = parseInt(ms.match(/\d+/)[0]);
+  const d = new Date(t);
+  return `${d.getFullYear()}-${(d.getMonth()+1).toString().padStart(2,'0')}-${d.getDate().toString().padStart(2,'0')}`;
+}
+
+// ĐÃ SỬA: Dùng API group hiệu quả hơn
+async function loadGroup() {
+  content.innerHTML = `<div class="loading">⏳ Đang tải dữ liệu...</div>`;
+  const groupName = groupSelect.value;
+  const tickers = groups[groupName] || []; // Lấy thứ tự mã từ biến global
+  const results = {}; // Dùng để sắp xếp kết quả
+
+  try {
+    // Chỉ 1 lần fetch duy nhất cho cả nhóm!
+    const res = await fetch(`/api/cafef/insider?group=${encodeURIComponent(groupName)}&size=10`);
+    const json = await res.json();
+
+    if (json.data) {
+      // Sắp xếp lại kết quả theo đúng thứ tự của nhóm (vì API trả về object)
+      for (const t of tickers) {
+        if (json.data[t] && json.data[t].items.length > 0) {
+          results[t] = json.data[t].items; // Lấy mảng items
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("Lỗi fetch group", groupName, err);
+  }
+
+  if (Object.keys(results).length === 0) {
+    content.innerHTML = `<div class="loading">❌ Không có dữ liệu giao dịch.</div>`;
+    return;
+  }
+
+  let html = "";
+  for (const [ticker, arr] of Object.entries(results)) {
+    html += `<div class="group-section">
+      <div class="group-header">${ticker}</div>
+      <table>
+        <thead>
+          <tr>
+            <th>Người GD</th>
+            <th>Chức vụ</th>
+            <th>Liên quan</th>
+            <th>SL trước</th>
+            <th>Mua KH</th>
+            <th>Bán KH</th>
+            <th>Thực mua</th>
+            <th>Thực bán</th>
+            <th>SL sau</th>
+            <th>Ghi chú</th>
+            <th>% Sở hữu</th>
+            <th>Ngày ĐK</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${arr.map(r => `
+            <tr>
+              <td>${r.TransactionMan || '-'}</td>
+              <td>${r.TransactionManPosition || '-'}</td>
+              <td>${r.RelatedMan || '-'}</td>
+              <td>${r.VolumeBeforeTransaction?.toLocaleString() || '-'}</td>
+              <td>${r.PlanBuyVolume?.toLocaleString() || '-'}</td>
+              <td>${r.PlanSellVolume?.toLocaleString() || '-'}</td>
+              <td>${r.RealBuyVolume?.toLocaleString() || '-'}</td>
+              <td>${r.RealSellVolume?.toLocaleString() || '-'}</td>
+              <td>${r.VolumeAfterTransaction?.toLocaleString() || '-'}</td>
+              <td>${r.TransactionNote || '-'}</td>
+              <td>${(r.TyLeSoHuu*100).toFixed(2)}%</td>
+              <td>${fmtDate(r.OrderDate)}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    </div>`;
+  }
+
+  content.innerHTML = html;
+}
+
+document.getElementById("loadBtn").onclick = loadGroup;
+// Thêm: Tự động tải lại khi đổi nhóm
+groupSelect.onchange = loadGroup;
+
+/* ===== Init (ĐÃ THAY ĐỔI) ===== */
+async function loadGroups() {
+  try {
+    const res = await fetch("/api/cafef/insider/groups"); // Gọi API
+    const json = await res.json();
+    groups = json.groups; // Lưu vào biến global
+
+    // Populate group select
+    Object.keys(groups).forEach(g => {
+      const opt = document.createElement("option");
+      opt.value = g; opt.textContent = g;
+      groupSelect.appendChild(opt);
+    });
+
+    // Đặt giá trị mặc định và tải lần đầu
+    groupSelect.value = "VN30";
+    await loadGroup();
+    
+  } catch (e) {
+    console.error("Không thể tải danh sách nhóm!", e);
+    content.innerHTML = "❌ Lỗi khi tải danh sách nhóm từ server.";
+  }
+}
+
+loadGroups(); // Bắt đầu tải trang
+</script>
+</body>
+</html>

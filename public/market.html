@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<title>VN-INDEX Market Overview (Highcharts)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+
+<script src="https://code.highcharts.com/highcharts.js"></script>
+<script src="https://code.highcharts.com/modules/accessibility.js"></script>
+<script src="https://code.highcharts.com/modules/exporting.js"></script>
+
+<style>
+  :root{--primary:#007bff;}
+  body{font-family:"Segoe UI",system-ui,Arial,sans-serif;background:#f4f7fb;margin:0;color:#1e2a3a;}
+  header{background:#fff;border-bottom:1px solid #d9e1f1;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;}
+  h2{margin:0;color:#007acc;}
+  nav a{margin-left:15px;text-decoration:none;color:#007acc;font-weight:500;}
+  nav a:hover{text-decoration:underline;}
+  .toolbar{text-align:center;margin:16px;}
+  .toolbar a{display:inline-block;margin:0 6px;padding:6px 10px;border-radius:6px;text-decoration:none;color:var(--primary);font-weight:600}
+  .toolbar a.active{background:var(--primary);color:#fff}
+  .card{width:92%;max-width:1100px;margin:16px auto 24px;background:#fff;padding:12px 14px;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.05);}
+  #msg, #msg-intraday {text-align:center;color:#687787;margin:8px 0 0}
+  #hc{height:480px;}
+  #hc-intraday{height:480px;}
+  footer{text-align:center;color:#687787;margin:16px 0 24px}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h2>📈 Vietstock Market Overview</h2>
+  </div>
+  <nav>
+    <a href="/">📊 Dashboard</a>
+    <a href="/insider.html">🧾 Giao dịch nội bộ</a>
+    <a href="/market.html">📈 Tổng quan thị trường</a>
+  </nav>
+</header>
+
+<div class="toolbar" id="toolbar">
+  <a href="#" data-dur="3M">3M</a>
+  <a href="#" data-dur="6M">6M</a>
+  <a href="#" data-dur="YTD">YTD</a>
+  <a href="#" data-dur="1Y">1Y</a>
+  <a href="#" data-dur="ALL" class="active">ALL</a>
+</div>
+
+<div id="msg">⏳ Đang tải dữ liệu EOD...</div>
+<div class="card">
+  <div id="hc"></div> </div>
+
+
+<hr style="border:0; border-top: 1px solid #d9e1f1; margin: 30px 0;">
+
+<div id="msg-intraday">⏳ Đang tải dữ liệu 1D (Trong ngày)...</div>
+<div class="card">
+  <div id="hc-intraday"></div> </div>
+
+
+<footer>© 2025 Vietstock | Nguồn: finance.vietstock.vn</footer>
+
+<script>
+// --- LOGIC CHO BIỂU ĐỒ EOD (GIỮ NGUYÊN) ---
+let chart; // Highcharts instance (EOD)
+
+function parseVietstockDate(s){
+  // "/Date(1750698000000)/" -> 1750698000000 (ms)
+  const m = String(s||"").match(/\d+/);
+  return m ? Number(m[0]) : null;
+}
+
+async function fetchMarket(dur="ALL"){
+  const msg = document.getElementById("msg");
+  msg.textContent = "⏳ Đang tải dữ liệu EOD...";
+  try{
+    const r = await fetch(`/api/market?duration=${encodeURIComponent(dur)}`);
+    const txt = await r.text();
+    let json;
+    try { json = JSON.parse(txt); } catch { msg.textContent = "❌ JSON không hợp lệ (EOD)"; return []; }
+
+    let data = [];
+    if (Array.isArray(json)) data = json;
+    else if (Array.isArray(json.data)) data = json.data;
+    else if (Array.isArray(json.Data)) data = json.Data;
+    else if (Array.isArray(json.data?.Data)) data = json.data.Data;
+
+    msg.textContent = data.length ? `✅ Đã tải ${data.length} điểm dữ liệu (${dur})` : "⚠️ Không có dữ liệu (EOD)";
+    return data;
+  }catch(e){
+    document.getElementById("msg").textContent = "❌ Lỗi API (EOD): " + e.message;
+    return [];
+  }
+}
+
+function buildSeries(data){
+  const indexSeries = [];
+  const volSeries = [];
+  for(const d of data){
+    const t = parseVietstockDate(d.TradingDate || d.Date);
+    if(!t) continue;
+    indexSeries.push([t, Number(d.CloseIndex ?? d.Close ?? d.Value ?? null)]);
+    volSeries.push([t, Number(d.TotalVol ?? d.Volume ?? d.Vol ?? null)]);
+  }
+  indexSeries.sort((a,b)=>a[0]-b[0]);
+  volSeries.sort((a,b)=>a[0]-b[0]);
+  return { indexSeries, volSeries };
+}
+
+function renderChart({indexSeries, volSeries}, dur){
+  if(chart){
+    chart.series[0].setData(indexSeries, false);
+    chart.series[1].setData(volSeries, false);
+    chart.redraw();
+    return;
+  }
+  chart = Highcharts.chart('hc', {
+    chart: { zooming: { type: 'x' } },
+    title: { text: `VN-INDEX EOD (${dur})`, align: 'left' },
+    xAxis: { type: 'datetime', crosshair: true },
+    yAxis: [{
+      title: { text: 'VN-INDEX' }, opposite: false
+    },{
+      title: { text: 'Khối lượng' }, opposite: true
+    }],
+    legend: { enabled: true },
+    tooltip: { shared: true },
+    series: [{
+      name: 'VN-INDEX', type: 'line', data: indexSeries, yAxis: 0, tooltip: { valueDecimals: 2 }
+    },{
+      name: 'Volume', type: 'column', data: volSeries, yAxis: 1, tooltip: { valueDecimals: 0 }
+    }],
+    credits: { enabled: false }, exporting: { enabled: true }, accessibility: { enabled: false }
+  });
+}
+
+async function loadAndRender(dur="ALL"){
+  const raw = await fetchMarket(dur);
+  if(!raw.length){
+    if(chart){ chart.destroy(); chart = null; }
+    return;
+  }
+  const series = buildSeries(raw);
+  renderChart(series, dur);
+}
+
+// Link toolbar EOD (GIỮ NGUYÊN)
+document.querySelectorAll('#toolbar a').forEach(a=>{
+  a.addEventListener('click', e=>{
+    e.preventDefault();
+    document.querySelectorAll('#toolbar a').forEach(x=>x.classList.remove('active'));
+    a.classList.add('active');
+    loadAndRender(a.dataset.dur);
+  });
+});
+
+
+// --- LOGIC MỚI CHO BIỂU ĐỒ INTRADAY (1D) ---
+let chartIntraday; // Highcharts instance (Intraday)
+
+async function fetchMarketIntraday() {
+  const msg = document.getElementById("msg-intraday");
+  msg.textContent = "⏳ Đang tải dữ liệu 1D...";
+  try {
+    const r = await fetch(`/api/vietstock/intraday`); // Gọi API mới
+    const txt = await r.text();
+    let json;
+    try { json = JSON.parse(txt); } catch { msg.textContent = "❌ JSON không hợp lệ (1D)"; return []; }
+
+    let data = [];
+    if (Array.isArray(json.data)) {
+        data = json.data;
+    }
+
+    msg.textContent = data.length ? `✅ Đã tải ${data.length} điểm dữ liệu (1D)` : "⚠️ Không có dữ liệu (1D)";
+    return data;
+  } catch (e) {
+    document.getElementById("msg-intraday").textContent = "❌ Lỗi API (1D): " + e.message;
+    return [];
+  }
+}
+
+// SỬA: Xóa bỏ hoàn toàn TZ_OFFSET_MS.
+function buildSeriesIntraday(data) {
+  const indexSeries = [];
+  const volSeries = [];
+  
+  for (const d of data) {
+    const t = parseVietstockDate(d.TradingDate); // Lấy timestamp (đang là UTC)
+    if (!t) continue;
+    
+    // KHÔNG CỘNG 7 GIỜ NỮA
+    
+    const close = Number(d.CloseIndex ?? null);
+    const vol = Number(d.TotalVol ?? null);
+
+    indexSeries.push([t, close]);
+    volSeries.push([t, vol]);
+  }
+  indexSeries.sort((a, b) => a[0] - b[0]);
+  volSeries.sort((a, b) => a[0] - b[0]);
+  return { indexSeries, volSeries };
+}
+
+// SỬA: Giữ min/max local VÀ thêm time.timezoneOffset
+function renderChartIntraday({ indexSeries, volSeries }) {
+  
+  // Đặt mốc 9:00 AM (giờ địa phương)
+  const marketOpen = new Date();
+  marketOpen.setHours(9, 0, 0, 0);
+  const marketOpenTime = marketOpen.getTime();
+
+  // Đặt mốc 14:45 PM (giờ địa phương)
+  const marketClose = new Date();
+  marketClose.setHours(14, 45, 0, 0); // 14 giờ, 45 phút
+  const marketCloseTime = marketClose.getTime();
+
+  if (chartIntraday) { // Cập nhật nếu chart đã tồn tại
+    chartIntraday.xAxis[0].update({
+        min: marketOpenTime,
+        max: marketCloseTime
+    });
+    chartIntraday.series[0].setData(indexSeries, false);
+    chartIntraday.series[1].setData(volSeries, false);
+    chartIntraday.redraw();
+    return;
+  }
+  
+  chartIntraday = Highcharts.chart('hc-intraday', {
+    // SỬA: Thêm cài đặt Timezone
+    time: {
+        // Ép biểu đồ hiển thị theo múi giờ GMT+7 (Việt Nam)
+        // -7 giờ * 60 phút = -420
+        timezoneOffset: -420
+    },
+    chart: { zooming: { type: 'x' } },
+    title: { text: `VN-INDEX (1D - Trong ngày)`, align: 'left' },
+    xAxis: { 
+        type: 'datetime', 
+        crosshair: true,
+        min: marketOpenTime, // Bắt đầu lúc 9:00 (local)
+        max: marketCloseTime  // Kết thúc lúc 14:45 (local)
+    },
+    yAxis: [
+      { title: { text: 'VN-INDEX' }, opposite: false, labels: { formatter: function () { return this.value; } } },
+      { title: { text: 'Khối lượng' }, opposite: true }
+    ],
+    legend: { enabled: true },
+    tooltip: { shared: true },
+    series: [{
+      name: 'VN-INDEX', type: 'line', data: indexSeries, yAxis: 0, tooltip: { valueDecimals: 2 }
+    }, {
+      name: 'Volume', type: 'column', data: volSeries, yAxis: 1, tooltip: { valueDecimals: 0 }
+    }],
+    credits: { enabled: false }, exporting: { enabled: true }, accessibility: { enabled: false }
+  });
+}
+
+async function loadAndRenderIntraday() {
+  const raw = await fetchMarketIntraday();
+  const series = buildSeriesIntraday(raw || []); 
+  renderChartIntraday(series);
+}
+
+
+// --- TẢI DỮ LIỆU KHI MỞ TRANG ---
+
+// Tải EOD (mặc định 'ALL')
+loadAndRender('ALL');
+
+// Tải Intraday
+loadAndRenderIntraday();
+
+// Tự động cập nhật chart intraday mỗi 60 giây
+setInterval(loadAndRenderIntraday, 60000);
+
+</script>
+</body>
+</html>
