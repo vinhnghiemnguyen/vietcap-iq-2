@@ -37,7 +37,15 @@ const GROUPS = {
   "Thực phẩm": ["MCH","MSN","VNM","QNS","SBT"],
   "Dầu khí": ["PLX","PVD","PVS","BSR","OIL"],
   "Tiện ích": ["POW","REE","NT2","PC1","GAS"],
-  "Nước": ["BWE","TDM","DNW","VCW"]
+  "Nước": ["BWE","TDM","DNW","VCW"],
+  "VN100": [
+    "ACB", "BCM", "BID", "BMP", "BSI", "BVH", "CII", "CMG", "CTG", "CTD", 
+    "DBC", "DCM", "DGC", "DPM", "DIG", "DXG", "EIB", "FPT", "GAS", "GMD", 
+    "HAG", "HDB", "HDC", "HDG", "HPG", "HSG", "HT1", "KBC", "KDC", "KDH", 
+    "MBB", "MSN", "MWG", "NLG", "NKG", "NT2", "PAN", "PDR", "PHR", "PNJ", 
+    "POW", "SHB", "SSI", "STB", "TCB", "VCB", "VCG", "VGC", "VHM", "VIB", 
+    "VIC", "VIX", "VJC", "VND", "VNM", "VPB"
+  ]
 };
 
 // ---------------- CAFEF Insider (Group + Single) ----------------
@@ -129,10 +137,18 @@ function saveCache(session) {
 
 async function refreshVietstockSession(waitMs = 5000) {
   console.log("Refresh Vietstock token via Chromium...");
-  const browser = await puppeteer.launch({
+      const browser = await puppeteer.launch({
     headless: false,
     args: ["--no-sandbox", "--disable-setuid-sandbox"]
   });
+  /*
+  const BROWSERLESS_API_KEY = '2TPMIeVbgdyURile4d5798d1d08c8b7b97a9f71a8d2799c82'; // Lấy từ Browserless.io
+  const browser = await puppeteer.connect({
+    browserWSEndpoint: `wss://chrome.browserless.io?token=${BROWSERLESS_API_KEY}`
+  });
+  */
+  
+   
   const page = await browser.newPage();
   await page.goto("https://finance.vietstock.vn/", { waitUntil: "domcontentloaded", timeout: 60000 });
   await new Promise(r => setTimeout(r, waitMs));
